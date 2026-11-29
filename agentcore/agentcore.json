@@ -23,10 +23,10 @@
       "authorizerType": "CUSTOM_JWT",
       "authorizerConfiguration": {
         "customJwtAuthorizer": {
-          "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YUCVvdCRi/.well-known/openid-configuration",
+          "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Jcu0FECdw/.well-known/openid-configuration",
           "allowedClients": [
-            "4sj9onpanorjai5c2kve3fphic",
-            "2objcnf746lcp2nacpqhedoau4"
+            "jmjrn2f8cf1jkdqb61otl1ts9",
+            "42llfvqbqroa35e3lq3jjd5au"
           ]
         }
       }
@@ -99,10 +99,10 @@
       "authorizerType": "CUSTOM_JWT",
       "authorizerConfiguration": {
         "customJwtAuthorizer": {
-          "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_YUCVvdCRi/.well-known/openid-configuration",
+          "discoveryUrl": "https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Jcu0FECdw/.well-known/openid-configuration",
           "allowedClients": [
-            "4sj9onpanorjai5c2kve3fphic",
-            "2objcnf746lcp2nacpqhedoau4"
+            "jmjrn2f8cf1jkdqb61otl1ts9",
+            "42llfvqbqroa35e3lq3jjd5au"
           ]
         }
       },

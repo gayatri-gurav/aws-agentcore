@@ -13,6 +13,7 @@ An end-to-end AI **Customer Support Agent** built with the **Strands Agents SDK*
 - [Interactive AgentCore Architecture Diagram](#interactive-agentcore-architecture-diagram)
 - [Core Components of Amazon Bedrock AgentCore](#core-components-of-amazon-bedrock-agentcore)
 - [Dynamic Request Flow (CustomerSupport Agent)](#dynamic-request-flow-customersupport-agent)
+- [Observability & Evaluations with Amazon CloudWatch Omni](#observability--evaluations-with-amazon-cloudwatch-omni)
 - [About This Project](#about-this-project)
 - [Project Structure](#project-structure)
 - [Getting Started](#getting-started)
@@ -162,18 +163,65 @@ sequenceDiagram
 
 ---
 
+## Observability & Evaluations with Amazon CloudWatch Omni
+
+**Amazon CloudWatch Omni** is AWS's unified, AI-powered observability workspace (**Space** + interactive **Canvas**) that correlates OpenTelemetry distributed traces, logs, metrics, agent dependencies, and LLM-as-a-Judge evaluation scores in a single view.
+
+### How CloudWatch Omni Works with This Project
+
+- **Zero-Boilerplate Telemetry:** Because `app/CustomerSupport/pyproject.toml` includes `aws-opentelemetry-distro` and `agentcore deploy` automatically enables **CloudWatch Transaction Search**, every invocation of `CustomerSupport` emits structured OpenTelemetry traces and spans to CloudWatch with no manual tracing code required.
+- **End-to-End Span Correlation:** Omni stitches together every hop of an agent turn — `POST /invocations`, **AgentCore Memory** calls (`ListEvents`, `CreateEvent`, `RetrieveMemoryRecords` on `CustomerSupport_SharedMemory`), **AgentCore Gateway** MCP calls (`mcp tools/list`, `check_warranty`, `WebSearch`), and **Strands / Bedrock** LLM inference (`chat`).
+- **Continuous Quality Monitoring:** The deployed `CustomerSupport_QualityMonitor` online evaluation config (`100%` sampling in `agentcore/agentcore.json`) continuously scores live traces with four built-in evaluators — `GoalSuccessRate`, `Correctness`, `ToolSelectionAccuracy`, and `Conciseness` — and streams results directly into the CloudWatch Omni **Agent evaluations** canvas.
+
+### Live CloudWatch Omni Dashboards & Trace Walkthrough
+
+#### 1. Agents Overview Canvas
+High-level operational KPIs for `CustomerSupport_CustomerSupport.DEFAULT` showing active agents, sessions, traces, token consumption (`1.8k` tokens), `0.0%` error rate, `2.6s` average latency, and `4` active evaluators.
+
+![CloudWatch Omni Agents Overview Dashboard](docs/images/omni/omni-agents-overview.jpg)
+
+#### 2. Agent Detail Drawer
+Focused health and performance view for `CustomerSupport_CustomerSupport.DEFAULT` combining total token usage, evaluator score trends over time, traces & sessions, and latency/error charts.
+
+![CloudWatch Omni Agent Detail Panel](docs/images/omni/omni-agent-details.jpg)
+
+#### 3. Distributed Trace Timeline & Input/Output Inspector
+Full 15-span trace (`2.57s`, `1,775 tokens`) breaking down `POST /invocations` into Memory operations (`Bedrock AgentCore.ListEvents`, `CreateEvent`, `RetrieveMemoryRecords`), MCP discovery (`mcp tools/list`), Strands orchestration (`invoke_agent Strands Agents`), and Bedrock `chat` inference alongside the live Input/Output inspector.
+
+![CloudWatch Omni Trace Timeline and Input/Output Inspector](docs/images/omni/omni-trace-timeline.jpg)
+
+#### 4. Trace Execution Graph & Memory Span Deep-Dive
+Interactive span execution graph highlighting the `Bedrock AgentCore.RetrieveMemoryRecords` span (`220.22ms`) targeting `CustomerSupport_SharedMemory` via `opentelemetry.instrumentation.botocore.bedrock-agentcore`.
+
+![CloudWatch Omni Trace Execution Graph and Memory Span Details](docs/images/omni/omni-trace-graph-memory-span.jpg)
+
+#### 5. Online Evaluations — Score Trends (`CustomerSupport_QualityMonitor`)
+Time-series quality tracking (`0–1` scale) for `CustomerSupport_QualityMonitor` with interactive filters for Agent, Online Evaluation config, Evaluator, Producer (`AgentCore` / `Custom`), and Score range.
+
+![CloudWatch Omni Online Evaluation Score Trends](docs/images/omni/omni-evals-trends.png)
+
+#### 6. Evaluator Statistics & Numeric Score Distributions
+Aggregated quality metrics across 21 live evaluations (`ToolSelectionAccuracy: 1.00`, `GoalSuccessRate: 1.00`, `Correctness: 0.92`, `Conciseness: 0.42`) with P50/P99 percentiles, standard deviation, and per-evaluator score distribution histograms.
+
+![CloudWatch Omni Evaluator Statistics and Score Histograms](docs/images/omni/omni-evals-stats-distribution.png)
+
+---
+
 ## About This Project
 
-This repository implements the **CustomerSupport** e-commerce assistant deployed on **Amazon Bedrock AgentCore Runtime**:
+This repository implements the **CustomerSupport** e-commerce assistant deployed on **Amazon Bedrock AgentCore**:
 
 - **Agent Framework:** [Strands Agents SDK](https://github.com/strands-agents/sdk-python) (`strands-agents`) wrapped in `BedrockAgentCoreApp` (`bedrock-agentcore`).
 - **Foundation Model:** Anthropic **Claude Haiku 4.5** (`us.anthropic.claude-haiku-4-5-20251001-v1:0`) via cross-region inference in Amazon Bedrock (`app/CustomerSupport/model/load.py`).
-- **Custom Python Tools (`app/CustomerSupport/main.py`):**
+- **In-Process Custom Tools (`app/CustomerSupport/main.py`):**
   - `get_return_policy(product_category)` — Looks up return windows, conditions, and refund rules for `electronics`, `accessories`, and `audio`.
   - `get_product_info(query)` — Searches the product catalog (`PROD-001` through `PROD-005`) by ID, name, category, or keyword.
-- **External MCP Tool (`app/CustomerSupport/mcp_client/client.py`):**
-  - Connects via Streamable HTTP to **Exa AI MCP** (`https://mcp.exa.ai/mcp`) for live web search context.
-- **Observability:** Instrumented with `aws-opentelemetry-distro` for CloudWatch traces and logs.
+- **AgentCore Memory (`SharedMemory`):** Configured with `SEMANTIC` (`/users/{actorId}/facts`) and `SUMMARIZATION` (`/summaries/{actorId}/{sessionId}`) strategies (30-day expiry), wired per `(session_id, user_id)` in `app/CustomerSupport/memory/session.py`.
+- **AgentCore Gateway (`my-gateway-secure`):** Streamable HTTP MCP client (`app/CustomerSupport/mcp_client/client.py`) connecting to two managed Gateway targets:
+  - `WarrantyCheck` — AWS Lambda (`workshop-warranty-check`) with schema `app/CustomerSupport/tool/warranty_schema.json` (`check_warranty`).
+  - `WebSearch` — Managed `web-search` connector target.
+- **AgentCore Identity (Cognito `CUSTOM_JWT`):** Both the `CustomerSupport` Runtime and `my-gateway-secure` Gateway enforce the same Amazon Cognito OIDC JWT authorizer. `extract_user_id()` (`PyJWT`) derives the Memory `actor_id` from the verified JWT `sub` claim and forwards the caller's `Authorization` Bearer token to the Gateway.
+- **Observability & Evaluations:** Instrumented with `aws-opentelemetry-distro` for **Amazon CloudWatch Omni** traces/logs, plus `QualityMonitor` online evaluation (`GoalSuccessRate`, `Correctness`, `ToolSelectionAccuracy`, `Conciseness` at 100% sampling).
 - **Infrastructure as Code:** Managed with **AWS CDK** (`@aws/agentcore-cdk`) in `agentcore/cdk/` using `CodeZip` packaging on `PYTHON_3_13` (`HTTP` protocol, `us-east-1`).
 
 ---
@@ -182,13 +230,15 @@ This repository implements the **CustomerSupport** e-commerce assistant deployed
 
 ```text
 CustomerSupport/
-├── README.md                              # Project documentation & AgentCore guide
+├── README.md                              # Project documentation, AgentCore & CloudWatch Omni guide
 ├── AGENTS.md                              # AI coding assistant instructions
+├── .gitattributes                         # Excludes generated schema files from GitHub language stats
 ├── docs/
 │   └── images/
-│       └── agentcore-aws-architecture.jpg # AWS icon architecture diagram
+│       ├── agentcore-aws-architecture.jpg # AWS icon architecture diagram
+│       └── omni/                          # CloudWatch Omni dashboard, trace & evaluation screenshots
 ├── agentcore/
-│   ├── agentcore.json                     # Declarative AgentCore project spec
+│   ├── agentcore.json                     # Declarative AgentCore project spec (Runtime, Memory, Gateway, Identity, Online Evals)
 │   ├── aws-targets.json                   # AWS deployment targets (account & region)
 │   ├── .cli/
 │   │   └── deployed-state.json            # Deployed runtime ID, ARN, and stack state
@@ -200,12 +250,16 @@ CustomerSupport/
 │       └── package.json                   # CDK dependencies
 └── app/
     └── CustomerSupport/
-        ├── main.py                        # AgentCore entrypoint, Strands agent & @tool definitions
+        ├── main.py                        # AgentCore entrypoint, JWT user extraction, Strands agent & @tool definitions
+        ├── memory/
+        │   └── session.py                 # AgentCore Memory session manager (SEMANTIC + SUMMARIZATION)
         ├── model/
         │   ├── load.py                    # BedrockModel (Claude Haiku 4.5) loader
         │   └── mantle_compat.py           # Bedrock Mantle compatibility helper
         ├── mcp_client/
-        │   └── client.py                  # Streamable HTTP MCP client (Exa AI)
+        │   └── client.py                  # Authenticated Streamable HTTP MCP client for AgentCore Gateway
+        ├── tool/
+        │   └── warranty_schema.json       # Tool input schema for WarrantyCheck Lambda target
         ├── skills/
         │   └── fetcher.py                 # S3 / Git dynamic skill fetcher
         ├── pyproject.toml                 # Python dependencies & project metadata

@@ -1,7 +1,7 @@
 {
   "targets": {
     "default": {
-      "stackArn": "arn:aws:cloudformation:us-east-1:551484623595:stack/AgentCore-CustomerSupport-default/db237630-ea9f-11f1-b576-0affca6c2909",
+      "stackArn": "arn:aws:cloudformation:us-east-1:551484623595:stack/AgentCore-CustomerSupport-default/d123df00-ebab-11f1-b02e-12ffccaae82d",
       "resources": {
         "credentials": {},
         "stackName": "AgentCore-CustomerSupport-default",
